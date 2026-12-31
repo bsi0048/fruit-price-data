@@ -30,7 +30,7 @@ same, none = u.build(copy.deepcopy(old), copy.deepcopy(deals), {m: [] for m in u
 assert none == 0 and {x["k"]: x for x in same["kinds"]} == {x["k"]: x for x in old["kinds"]}
 days = ["2027-01-04", "2027-01-05", "2027-01-06"]
 v = u.daily(new["kinds"], rows, days, {"01": {"all": {"2027-01-03": {"ga": [1]}, "2027-01-04": {"ga": [2]}, "2027-01-05": {"ga": [3]}}}})["01"]
-assert v["all"]["2027-01-05"] == {"db": [40000, 40000, 40000, 60], "ga": [50000, 50000, 50000, 60]}
+assert v["all"]["2027-01-05"] == {"db": [40000, 40000, 40000, 60, 40000], "ga": [50000, 50000, 50000, 60, 50000]}
 assert v["all"]["2027-01-04"] == {"ga": [2]} and "2027-01-03" not in v["all"], "거래가 없는 날은 지난번 것을 쓰고, 오래된 날은 버림"
 assert list(v["my"]) == ["2027-01-06"] and v["my"]["2027-01-06"]["ga"][3] == 60
 n = lambda k: {"ga": [1, 1, 1, k]}

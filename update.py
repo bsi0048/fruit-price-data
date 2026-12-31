@@ -131,7 +131,7 @@ def some(l):
 
 
 def daily(kinds, rows, days, before):
-    """하루별 가격 {품목: {품종: {날짜: {시장: [높은 값, 중간 값, 낮은 값, 거래 수]}}}}. 날짜는 낙찰된 날이다. before는 지난번 것으로, 이번에 거래를 갖고 있지 않은 날만 이어 쓴다"""
+    """하루별 가격 {품목: {품종: {날짜: {시장: [높은 값, 중간 값, 낮은 값, 거래 수, 가장 싼 20%의 값]}}}}. 날짜는 낙찰된 날이다. before는 지난번 것으로, 이번에 거래를 갖고 있지 않은 날만 이어 쓴다"""
     by, have = {}, set()
     for m, l in rows.items():
         for r in l:
@@ -149,7 +149,7 @@ def daily(kinds, rows, days, before):
         old = before.get(x["i"], {}).get(x["k"], {})
         now = {d: v for d, v in old.items() if days[0] <= d <= days[-1] and d not in have}
         for d in sorted({d for d, _ in l}):
-            now[d] = {m: split(l[d, m])[:3] + [len(l[d, m])] for m in CODE if (d, m) in l}
+            now[d] = {m: (v := split(l[d, m]))[:3] + [len(l[d, m]), v[3]] for m in CODE if (d, m) in l}
         out.setdefault(x["i"], {})[x["k"]] = dict(sorted(now.items()))
     return out
 
