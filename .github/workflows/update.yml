@@ -1,0 +1,43 @@
+name: 가격 받기
+on:
+  schedule:
+    - cron: "43 20 * * *" # 한국 시각 새벽 5시 43분
+  workflow_dispatch:
+    inputs:
+      end: { description: "마지막 날(예: 2026-12-30). 비우면 어제", required: false }
+permissions:
+  contents: write
+concurrency: { group: update }
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 test.py
+      - name: 지난번에 받은 거래 꺼내기
+        uses: actions/cache/restore@v4
+        with: { path: raw, key: "raw-${{ github.run_id }}", restore-keys: raw- }
+      - name: 지난 가격 꺼내기
+        run: |
+          if git ls-remote --exit-code origin data > /dev/null; then
+            git fetch -q --depth 1 origin data && mkdir out && git archive FETCH_HEAD | tar x -C out
+          fi
+      - name: 새 거래를 받아 가격 만들기
+        env:
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+          END: ${{ inputs.end }}
+        run: python3 -u update.py
+      - name: 받은 거래 넣어 두기
+        if: always()
+        uses: actions/cache/save@v4
+        with: { path: raw, key: "raw-${{ github.run_id }}" }
+      # 가격은 data 가지에 늘 한 벌만 둔다. 기록이 쌓이지 않아 저장소가 커지지 않는다
+      - name: 올리기
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add log.csv && git commit -qm "$(tail -1 log.csv | cut -d, -f3) 가격" && git pull -q --rebase && git push -q origin HEAD:main
+          url=$(git config remote.origin.url); auth=$(git config --get-all http.https://github.com/.extraheader)
+          cd out && git init -q -b data && git add -A && git commit -qm "가격 자료"
+          git -c http.https://github.com/.extraheader="$auth" push -qf "$url" data

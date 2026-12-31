@@ -1,0 +1,31 @@
+"""키 없이 가격 계산이 맞는지 본다: python3 test.py"""
+import copy, json
+import update as u
+
+assert u.split([(100, 5), (50, 35), (20, 40), (1, 20)]) == [100, 50, 20]
+assert u.place("경상북도 영천시 화남면") == "경북 영천" and u.place("") == "" and u.place("제주특별자치도 서귀포시") == "제주 서귀포"
+raw = dict(gds_mclsf_cd="01", gds_sclsf_cd="03", gds_sclsf_nm="후지", unit_qty="10", unit_nm="kg", qty="2", scsbd_prc="50000", plor_nm="경상북도 안동시", corp_nm="㈜대구", sz_nm=".")
+assert u.row(raw, "2026-12-31") == ["01", "03", "후지", "2026-12-31", 10, 2, 50000, "경북 안동", "", "", "대구", ""]
+assert not u.row({**raw, "plor_nm": "미국"}, "") and not u.row({**raw, "unit_qty": "1"}, "") and not u.row({**raw, "scsbd_prc": "0"}, "") and not u.row({**raw, "gds_sclsf_nm": "후지(수입)"}, "")
+
+old = json.load(open("base/prices.json", encoding="utf-8"))
+deals = {i["id"]: json.load(open(f"base/deals/{i['id']}.json", encoding="utf-8")) for i in old["items"]}
+kind = lambda d, k: next(x for x in d["kinds"] if x["k"] == k)
+r = lambda k, name, won, t="2027-01-05": ["01", k, name, t, 10, 1, won, "", "", "", "", ""]
+rows = {m: [] for m in u.CODE}
+rows["ga"] = [r("03", "후지", 50000)] * 60 + [r("40", "미얀마", 30000, "2027-01-06")] * 60
+rows["db"] = [r("03", "후지", 40000)] * 60 + [r("77", "새품종", 20000)] * 150 + [r("88", "드문품종", 20000)] * 20
+new, fresh = u.build(copy.deepcopy(old), copy.deepcopy(deals), rows, "2027-01-01", {"gs"})
+a = kind(new, "all")
+assert a["w"] == "2027-01-01" and a["m"]["db"] == [40000, 40000, 40000, 60] and a["m"]["ga"][3] == 120 and a["m"]["ga"][0] == 50000
+assert a["m"]["gs"] == kind(old, "all")["m"]["gs"], "다 받지 못한 시장은 지난 값"
+assert a["m"]["an"] == kind(old, "all")["m"]["an"], "사과의 안동은 비우지 않음"
+assert "gu" not in a["m"], "거래가 없는 시장은 뺌"
+assert kind(new, "my") == kind(old, "my"), "거래가 모자란 품종은 지난 가격 그대로"
+assert "77" in "".join(x["k"] for x in new["kinds"] if x["i"] == "01") and not any(x["n"] == "드문품종" for x in new["kinds"])
+assert [x["k"] for x in new["kinds"]][:3] == ["all", "fj", "my"] and kind(new, "02-all") == kind(old, "02-all")
+d = copy.deepcopy(deals); u.build(copy.deepcopy(old), d, rows, "2027-01-01", set())
+assert len(d["01"]["all"]["ga"]) == u.KEEP and d["01"]["all"]["ga"][0][0] == "01-06" and d["02"] == deals["02"]
+same, none = u.build(copy.deepcopy(old), copy.deepcopy(deals), {m: [] for m in u.CODE}, "2027-01-01", set())
+assert none == 0 and {x["k"]: x for x in same["kinds"]} == {x["k"]: x for x in old["kinds"]}
+print("계산 시험 통과")
