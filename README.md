@@ -4,6 +4,7 @@
 
 - 가격: [`data` 가지의 `prices.json`](https://raw.githubusercontent.com/bsi0048/fruit-price-data/data/prices.json)
 - 최근 거래: `data` 가지의 `deals/<품목 코드>.json`
+- 하루별 가격(최근 31일): `deals/<품목 코드>.json`의 `@`. `{품종: {날짜: {시장: [높은 값, 중간 값, 낮은 값, 거래 건수]}}}`이고 날짜는 낙찰된 날입니다. 오늘 값은 그때까지 들어온 거래만으로 낸 것입니다.
 - 받은 기록: `log.csv`
 
 ## 가격을 내는 방법
