@@ -1,4 +1,4 @@
-"""전국 도매시장의 과일 경매 자료를 받아 품종별 가격(prices.json)과 최근 거래(deals/)를 만든다. 하루 한 번 깃허브가 돌린다.
+"""전국 도매시장의 과일 경매 자료를 받아 품종별 가격(prices.json)과 최근 거래(deals/)를 만든다. 하루 세 번 깃허브가 돌린다.
 인증키는 환경 변수 DATA_GO_KR_KEY로만 받고, 화면과 파일 어디에도 적지 않는다."""
 import datetime, json, os, re, shutil, sys, time, urllib.error, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -22,7 +22,8 @@ WEEK = 7       # 최근 며칠의 거래로 가격을 내는지
 AGAIN = 4      # 늦게 들어오는 시장이 있어 최근 며칠은 날마다 다시 받는다
 ENOUGH = 100   # 모든 시장을 합쳐 이만큼은 거래돼야 새 가격으로 바꾼다. 모자라면 지난 가격을 날짜와 함께 그대로 둔다
 SMALL = .005   # 그 과일 거래의 이 비율이 안 되는 품종은 새로 넣지 않는다
-KEEP = 50      # 시장과 품종마다 남기는 최근 거래 수
+KEEP = 20      # 시장과 품종마다 하루에 남기는 거래 수
+SHOW = 31      # 하루별 가격을 보여주는 날 수(오늘까지)
 FEWEST = 20    # 거래가 있는 시장이 이보다 적으면 자료가 잘못된 것으로 보고 올리지 않는다
 LIMIT = 2100   # 받는 데 쓰는 시간(초)
 
@@ -117,6 +118,41 @@ def picks(k):
     return {"all": ("03", "40"), "fj": ("03",), "my": ("40",)}.get(k) or (None if k.endswith("-all") else (k.split("-")[1],))
 
 
+def some(l):
+    """늦은 거래부터, 하루에 KEEP건씩만"""
+    out, n = [], {}
+    for r in sorted(l, key=lambda r: r[3], reverse=True):
+        d = r[3][:10]
+        n[d] = n.get(d, 0) + 1
+        if n[d] <= KEEP:
+            out.append(r)
+    return out
+
+
+def daily(kinds, rows, days, before):
+    """하루별 가격 {품목: {품종: {날짜: {시장: [높은 값, 중간 값, 낮은 값, 거래 수]}}}}. 날짜는 낙찰된 날이다. before는 지난번 것으로, 이번에 거래를 갖고 있지 않은 날만 이어 쓴다"""
+    by, have = {}, set()
+    for m, l in rows.items():
+        for r in l:
+            d = r[3][:10]
+            if days[0] <= d <= days[-1]:
+                by.setdefault((r[0], r[1]), {}).setdefault((d, m), []).append((r[6] * 10 / r[4], r[5] * r[4]))
+                have.add(d)
+    out = {}
+    for x in kinds:
+        want, l = picks(x["k"]), {}
+        for (i, k), v in by.items():
+            if i == x["i"] and (want is None or k in want):
+                for c, w in v.items():
+                    l.setdefault(c, []).extend(w)
+        old = before.get(x["i"], {}).get(x["k"], {})
+        now = {d: v for d, v in old.items() if days[0] <= d <= days[-1] and d not in have}
+        for d in sorted({d for d, _ in l}):
+            now[d] = {m: split(l[d, m])[:3] + [len(l[d, m])] for m in CODE if (d, m) in l}
+        out.setdefault(x["i"], {})[x["k"]] = dict(sorted(now.items()))
+    return out
+
+
 def build(old, deals, rows, first, lost):
     """지난 가격(old, deals)에 새 거래를 얹는다. rows는 {시장: 거래 목록}, first는 첫날, lost는 다 받지 못한 시장들"""
     by = {}  # (품목, 품종) -> 시장 -> 거래
@@ -153,7 +189,7 @@ def build(old, deals, rows, first, lost):
         # 거래 건수 뒤에 가장 싼 20%의 값을 붙인다. 예전 앱은 앞의 넷만 읽는다
         x["m"] = {m: (v := split([(r[6] * 10 / r[4], r[5] * r[4]) for r in l[m]]))[:3] + [len(l[m]), v[3]] for m in CODE if m in l} | {m: before[m] for m in stay}
         x["w"] = first
-        deals[x["i"]][x["k"]] = {m: [[r[3][5:], *r[4:]] for r in sorted(l[m], key=lambda r: r[3], reverse=True)[:KEEP]] for m in CODE if m in l} | {m: sold[m] for m in stay if m in sold}
+        deals[x["i"]][x["k"]] = {m: [[r[3][5:], *r[4:]] for r in some(l[m])] for m in CODE if m in l} | {m: sold[m] for m in stay if m in sold}
         fresh += 1
     # 지금 나오는 품종부터, 많이 거래된 순서로. 전체(사과는 후지와 미얀마)는 늘 맨 앞
     lead = {"all": 0, "fj": 1, "my": 2}
@@ -169,12 +205,13 @@ def main():
     now, began = datetime.datetime.now(KST), time.time()
     end = datetime.date.fromisoformat(os.environ["END"]) if os.environ.get("END") else now.date() - datetime.timedelta(days=1)
     days = [(end - datetime.timedelta(days=n)).isoformat() for n in range(WEEK - 1, -1, -1)]
+    span = [(end + datetime.timedelta(days=1 - n)).isoformat() for n in range(SHOW - 1, -1, -1)]  # 끝 날의 다음 날(보통 오늘)까지
     for d in os.listdir("raw") if os.path.isdir("raw") else []:
-        if d < days[0]:
+        if d < span[0]:
             shutil.rmtree("raw/" + d)
     again = (now.date() - datetime.timedelta(days=AGAIN)).isoformat()
     path = lambda d, m: f"raw/{d}/{CODE[m]}.json"
-    jobs = [(d, m) for d in reversed(days) for m in CODE if d >= again or not os.path.exists(path(d, m))]
+    jobs = [(d, m) for d in reversed(span) for m in CODE if d >= again or not os.path.exists(path(d, m))]
 
     def one(job):
         d, m = job
@@ -189,13 +226,17 @@ def main():
 
     with ThreadPoolExecutor(8) as pool:
         list(pool.map(one, jobs))
-    rows, lost = {}, set()
+    rows, every, lost, size = {}, {}, set(), dict.fromkeys(span, 0)  # 가격은 최근 WEEK일(오늘 빼고), 하루별 가격은 SHOW일
     for m in CODE:
-        rows[m] = []
-        for d in days:
+        rows[m], every[m] = [], []
+        for d in span:
             if os.path.exists(path(d, m)):
-                rows[m] += json.load(open(path(d, m), encoding="utf-8"))
-            else:
+                got = json.load(open(path(d, m), encoding="utf-8"))
+                every[m] += got
+                size[d] += len(got)
+                if d in days:
+                    rows[m] += got
+            elif d in days:
                 lost.add(m)
     live, total = sum(bool(v) for v in rows.values()), sum(map(len, rows.values()))
     print(f"{days[0]}~{days[-1]}: 시장 {live}곳, 거래 {total:,}건, 다 받지 못한 시장 {sorted(lost) or '없음'}, {time.time() - began:.0f}초")
@@ -205,13 +246,17 @@ def main():
     old = json.load(open(src + "/prices.json", encoding="utf-8"))
     deals = {i["id"]: json.load(open(f"{src}/deals/{i['id']}.json", encoding="utf-8")) for i in old["items"]}
     new, fresh = build(old, deals, rows, days[0], lost)
+    # "@"에는 하루별 가격을 넣는다. 예전 앱은 이 칸을 읽지 않는다
+    for i, v in daily(new["kinds"], every, span, {i: d.pop("@", {}) for i, d in deals.items()}).items():
+        deals[i]["@"] = v
+    print("날마다 거래 수:", " ".join(f"{d[5:]}={n}" for d, n in size.items()))
     os.makedirs("out/deals", exist_ok=True)
     text = json.dumps({"made": now.strftime("%Y-%m-%d %H:%M"), "end": days[-1], **new}, ensure_ascii=False, separators=(",", ":"))
     open("out/prices.json", "w", encoding="utf-8").write(text)
     for i, d in deals.items():
         open(f"out/deals/{i}.json", "w", encoding="utf-8").write(json.dumps(d, ensure_ascii=False, separators=(",", ":")))
-    line = f"{now:%Y-%m-%d %H:%M},{days[0]},{days[-1]},{live},{total},{fresh},{' '.join(sorted(lost))}\n"
-    head = "" if os.path.exists("log.csv") else "받은 시각,첫날,끝날,시장 수,거래 수,새 가격 품종 수,다 받지 못한 시장\n"
+    line = f"{now:%Y-%m-%d %H:%M},{days[0]},{days[-1]},{live},{total},{fresh},{' '.join(sorted(lost))},{size[span[-2]]},{size[span[-1]]}\n"
+    head = "" if os.path.exists("log.csv") else "받은 시각,첫날,끝날,시장 수,거래 수,새 가격 품종 수,다 받지 못한 시장,끝날 거래 수,그다음 날 거래 수\n"
     open("log.csv", "a", encoding="utf-8").write(head + line)
     print(f"품종 {len(new['kinds'])}개 가운데 {fresh}개를 새 가격으로 바꿈")
 

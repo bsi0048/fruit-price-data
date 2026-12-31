@@ -25,7 +25,12 @@ assert kind(new, "my") == kind(old, "my"), "거래가 모자란 품종은 지난
 assert "77" in "".join(x["k"] for x in new["kinds"] if x["i"] == "01") and not any(x["n"] == "드문품종" for x in new["kinds"])
 assert [x["k"] for x in new["kinds"]][:3] == ["all", "fj", "my"] and kind(new, "02-all") == kind(old, "02-all")
 d = copy.deepcopy(deals); u.build(copy.deepcopy(old), d, rows, "2027-01-01", set())
-assert len(d["01"]["all"]["ga"]) == u.KEEP and d["01"]["all"]["ga"][0][0] == "01-06" and d["02"] == deals["02"]
+assert len(d["01"]["all"]["ga"]) == 2 * u.KEEP and d["01"]["all"]["ga"][0][0] == "01-06" and d["02"] == deals["02"]
 same, none = u.build(copy.deepcopy(old), copy.deepcopy(deals), {m: [] for m in u.CODE}, "2027-01-01", set())
 assert none == 0 and {x["k"]: x for x in same["kinds"]} == {x["k"]: x for x in old["kinds"]}
+days = ["2027-01-04", "2027-01-05", "2027-01-06"]
+v = u.daily(new["kinds"], rows, days, {"01": {"all": {"2027-01-03": {"ga": [1]}, "2027-01-04": {"ga": [2]}, "2027-01-05": {"ga": [3]}}}})["01"]
+assert v["all"]["2027-01-05"] == {"db": [40000, 40000, 40000, 60], "ga": [50000, 50000, 50000, 60]}
+assert v["all"]["2027-01-04"] == {"ga": [2]} and "2027-01-03" not in v["all"], "거래가 없는 날은 지난번 것을 쓰고, 오래된 날은 버림"
+assert list(v["my"]) == ["2027-01-06"] and v["my"]["2027-01-06"]["ga"][3] == 60
 print("계산 시험 통과")

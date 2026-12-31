@@ -1,6 +1,6 @@
 # 과일 경매가 자료
 
-전국 공영도매시장 32곳의 과일 경매 가격입니다. 하루 한 번(한국 시각 새벽) 자동으로 새로 만듭니다.
+전국 공영도매시장 32곳의 과일 경매 가격입니다. 하루 세 번(한국 시각 아침 7시, 낮 1시, 저녁 7시 무렵) 자동으로 새로 만듭니다.
 
 - 가격: [`data` 가지의 `prices.json`](https://raw.githubusercontent.com/bsi0048/fruit-price-data/data/prices.json)
 - 최근 거래: `data` 가지의 `deals/<품목 코드>.json`
