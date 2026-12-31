@@ -132,7 +132,7 @@ def build(old, deals, rows, first, lost):
         item, k = code[:2], code[2:]
         t = re.sub(r"\s*\(.*?\)", "", n).strip()
         t = NAME.get(t, t)
-        if (f"{item}-{k}" in have or k in ("99", "00") or "일반" in n or t == FRUIT[item][0] or item == "01" and k in ("03", "40")
+        if (not re.fullmatch(r"[가-힣A-Za-z0-9 .·-]+", t) or f"{item}-{k}" in have or k in ("99", "00") or "일반" in n or t == FRUIT[item][0] or item == "01" and k in ("03", "40")
                 or not any(x["i"] == item for x in kinds) or any(x["i"] == item and x["n"] == t for x in kinds)):
             continue
         if count(item, (k,)) >= max(ENOUGH, SMALL * count(item)):
