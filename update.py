@@ -97,11 +97,11 @@ def fetch(key, code, day, until):
 
 
 def split(v):
-    """[(10kg 값, 무게)]를 비싼 순서로 세워 무게로 5%, 35%, 40%씩 자른 평균 가격 셋. 나머지 싼 20%는 뺀다"""
+    """[(10kg 값, 무게)]를 비싼 순서로 세워 무게로 5%, 35%, 40%, 나머지 20%씩 자른 평균 가격 넷"""
     whole = sum(w for _, w in v)
-    money, weight, done, b, cut = [0.0] * 3, [0.0] * 3, 0.0, 0, (.05, .40, .80)
+    money, weight, done, b, cut = [0.0] * 4, [0.0] * 4, 0.0, 0, (.05, .40, .80, 1)
     for won, w in sorted(v, reverse=True):
-        while w > 1e-9 and b < 3:
+        while w > 1e-9 and b < 4:
             take = min(w, cut[b] * whole - done)
             money[b] += won * take
             weight[b] += take
@@ -150,7 +150,8 @@ def build(old, deals, rows, first, lost):
         before, sold = x["m"], deals.setdefault(x["i"], {}).get(x["k"], {})
         # 계산기가 안동의 사과 가격을 정산서 견주기에 늘 쓰므로 안동은 비우지 않는다. 다 받지 못한 시장도 지난 값을 둔다
         stay = [m for m in before if m not in l and (m in lost or m == "an" and x["k"] == "all")]
-        x["m"] = {m: split([(r[6] * 10 / r[4], r[5] * r[4]) for r in l[m]]) + [len(l[m])] for m in CODE if m in l} | {m: before[m] for m in stay}
+        # 거래 건수 뒤에 가장 싼 20%의 값을 붙인다. 예전 앱은 앞의 넷만 읽는다
+        x["m"] = {m: (v := split([(r[6] * 10 / r[4], r[5] * r[4]) for r in l[m]]))[:3] + [len(l[m]), v[3]] for m in CODE if m in l} | {m: before[m] for m in stay}
         x["w"] = first
         deals[x["i"]][x["k"]] = {m: [[r[3][5:], *r[4:]] for r in sorted(l[m], key=lambda r: r[3], reverse=True)[:KEEP]] for m in CODE if m in l} | {m: sold[m] for m in stay if m in sold}
         fresh += 1
