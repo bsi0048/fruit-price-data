@@ -1,0 +1,12 @@
+# 예약 실행이 도는지 보는 시험. 아무것도 바꾸지 않는다. 원인을 찾으면 지운다
+name: 예약 시험
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+permissions: {}
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: date
