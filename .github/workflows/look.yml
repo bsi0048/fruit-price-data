@@ -5,7 +5,16 @@ jobs:
   look:
     runs-on: ubuntu-24.04
     timeout-minutes: 6
+    continue-on-error: true
+    strategy: { fail-fast: false, max-parallel: 1, matrix: { n: [1, 2, 3, 4, 5] } }
     steps:
       - uses: actions/checkout@v4
-      - run: python3 -u probe.py
+      - uses: actions/cache/restore@v4
+        id: c
+        with: { path: done, key: "probe-${{ github.run_id }}" }
+      - if: steps.c.outputs.cache-hit != 'true'
+        run: python3 -u probe.py && mkdir -p done && date > done/x
         env: { DATA_GO_KR_KEY: "${{ secrets.DATA_GO_KR_KEY }}" }
+      - if: success() && steps.c.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with: { path: done, key: "probe-${{ github.run_id }}" }
