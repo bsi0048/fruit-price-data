@@ -28,6 +28,8 @@ LOW = 20  # 하루 거래가 이보다 적으면 오르내림을 적지 않는�
 FEWEST = 20    # 거래가 있는 시장이 이보다 적으면 자료가 잘못된 것으로 보고 올리지 않는다
 PART = .5      # 오늘은 거래가 평소 하루의 이만큼은 들어와야 최근 날로 본다
 DONE = .2      # 끝난 날은 이만큼이면 된다. 연말이나 명절 앞에는 장이 작아 평소의 40%도 안 되는 날이 있다(2026-12-31)
+CUT = (20, 60, 20)  # 비싼 순서로 세워 무게로 나누는 비율(%): 고가, 중가, 저가. 농넷의 전국 도매시장 화면과 같다. 바꾸면 base의 가격도 다시 만든다
+MAIN = .3      # 그 과일의 기준 상자가 시장 거래의 이만큼은 되면 그 상자의 거래로만 가격을 낸다. 모자라면 그 시장에서 가장 많은 상자를 쓴다
 LIMIT = 2100   # 받는 데 쓰는 시간(초)
 
 
@@ -101,19 +103,55 @@ def fetch(key, code, day, until):
 
 
 def split(v):
-    """[(10kg 값, 무게)]를 비싼 순서로 세워 무게로 5%, 35%, 40%, 나머지 20%씩 자른 평균 가격 넷"""
-    whole = sum(w for _, w in v)
-    money, weight, done, b, cut = [0.0] * 4, [0.0] * 4, 0.0, 0, (.05, .40, .80, 1)
-    for won, w in sorted(v, reverse=True):
-        while w > 1e-9 and b < 4:
-            take = min(w, cut[b] * whole - done)
-            money[b] += won * take
-            weight[b] += take
-            done += take
-            w -= take
-            if done >= cut[b] * whole - 1e-6:
-                b += 1
-    return [round(m / k) if k else 0 for m, k in zip(money, weight)]
+    """[(10kg 값, 무게)]를 비싼 순서로 세워 무게를 CUT으로 나눈 평균 가격 셋. 경계에 걸친 거래는 무게를 나눠 넣는다"""
+    whole, out, lo = sum(w for _, w in v), [], 0.0
+    v = sorted(v, reverse=True)
+    for c in CUT:
+        hi, at, money, weight = lo + c / sum(CUT) * whole, 0.0, 0.0, 0.0
+        for won, w in v:
+            take = max(0.0, min(at + w, hi) - max(at, lo))
+            money, weight, at = money + won * take, weight + take, at + w
+        out.append(round(money / weight) if weight else 0)
+        lo = hi
+    return out
+
+
+def box(l, unit):
+    """이 시장의 가격을 낼 상자 무게. unit은 그 과일의 기준 상자"""
+    by = {}
+    for r in l:
+        by[round(r[4], 1)] = by.get(round(r[4], 1), 0) + r[4] * r[5]
+    return unit if by.get(unit, 0) >= MAIN * sum(by.values()) else max(by, key=lambda k: (by[k], k))
+
+
+def price(l, kg):
+    """무게가 kg인 상자의 거래로만 낸 10kg 값 [고가, 중가, 저가, 거래 수]. 그런 거래가 없으면 None"""
+    v = [(r[6] * 10 / r[4], r[5] * r[4]) for r in l if round(r[4], 1) == kg]
+    return split(v) + [len(v)] if v else None
+
+
+def units(items):
+    """품목마다 기준 상자 무게. 사과는 20kg으로 보여주지만 안동 밖에서는 10kg 상자로 판다"""
+    return {i["id"]: 10 if i["id"] == "01" else i["u"] for i in items}
+
+
+def group(rows):
+    """{시장: 거래 목록} -> {(품목, 품종): {시장: 거래 목록}}"""
+    by = {}
+    for m, l in rows.items():
+        for r in l:
+            by.setdefault((r[0], r[1]), {}).setdefault(m, []).append(r)
+    return by
+
+
+def gather(by, x):
+    """품종 x의 {시장: 거래 목록}"""
+    want, l = picks(x["k"]), {}
+    for (i, k), ms in by.items():
+        if i == x["i"] and (want is None or k in want):
+            for m, v in ms.items():
+                l.setdefault(m, []).extend(v)
+    return l
 
 
 def picks(k):
@@ -132,32 +170,28 @@ def some(l):
     return out
 
 
-def daily(kinds, rows, days, before):
-    """하루별 가격 {품목: {품종: {날짜: {시장: [높은 값, 중간 값, 낮은 값, 거래 수, 가장 싼 20%의 값]}}}}. 날짜는 낙찰된 날이다. before는 지난번 것으로, 이번에 거래를 갖고 있지 않은 날만 이어 쓴다"""
-    by, have = {}, set()
-    for m, l in rows.items():
-        for r in l:
-            d = r[3][:10]
-            if days[0] <= d <= days[-1]:
-                by.setdefault((r[0], r[1]), {}).setdefault((d, m), []).append((r[6] * 10 / r[4], r[5] * r[4]))
-                have.add(d)
+def daily(kinds, rows, days, before, unit):
+    """하루별 가격 {품목: {품종: {날짜: {시장: [고가, 중가, 저가, 거래 수]}}}}. 날짜는 낙찰된 날이다. before는 지난번 것으로, 이번에 거래를 갖고 있지 않은 날만 이어 쓴다"""
+    by, have = group(rows), {d for l in rows.values() for r in l if days[0] <= (d := r[3][:10]) <= days[-1]}
     out = {}
     for x in kinds:
-        want, l = picks(x["k"]), {}
-        for (i, k), v in by.items():
-            if i == x["i"] and (want is None or k in want):
-                for c, w in v.items():
-                    l.setdefault(c, []).extend(w)
+        new = {}
+        for m, l in gather(by, x).items():
+            kg, each = box(l, unit[x["i"]]), {}
+            for r in l:
+                if r[3][:10] in have:
+                    each.setdefault(r[3][:10], []).append(r)
+            for d, v in each.items():
+                if p := price(v, kg):
+                    new.setdefault(d, {})[m] = p
         old = before.get(x["i"], {}).get(x["k"], {})
-        now = {d: v for d, v in old.items() if days[0] <= d <= days[-1] and d not in have}
-        for d in sorted({d for d, _ in l}):
-            now[d] = {m: (v := split(l[d, m]))[:3] + [len(l[d, m]), v[3]] for m in CODE if (d, m) in l}
+        now = {d: v for d, v in old.items() if days[0] <= d <= days[-1] and d not in have} | {d: {m: v[m] for m in CODE if m in v} for d, v in new.items()}
         out.setdefault(x["i"], {})[x["k"]] = dict(sorted(now.items()))
     return out
 
 
 def before(v, d):
-    """오르내림(▲▼)에 쓸 값 {시장: 직전 거래일의 중간 값}. 계산기의 시세와 같이, 두 날 모두 거래가 LOW건은 돼야 넣는다"""
+    """오르내림(▲▼)에 쓸 값 {시장: 직전 거래일의 중가}. 계산기의 시세와 같이, 두 날 모두 거래가 LOW건은 돼야 넣는다"""
     out = {}
     for m, x in v[d].items():
         past = [e for e in sorted(v) if e < d and m in v[e]]
@@ -175,14 +209,11 @@ def latest(v, today=""):
             return d
 
 
-def build(old, deals, rows, first, lost):
-    """지난 가격(old, deals)에 새 거래를 얹는다. rows는 {시장: 거래 목록}, first는 첫날, lost는 다 받지 못한 시장들"""
-    by = {}  # (품목, 품종) -> 시장 -> 거래
-    names = {}
-    for m, l in rows.items():
-        for r in l:
-            by.setdefault((r[0], r[1]), {}).setdefault(m, []).append(r)
-            names[r[0] + r[1]] = r[2]
+def build(old, deals, rows, first, lost, wide=None):
+    """지난 가격(old, deals)에 새 거래를 얹는다. rows는 {시장: 거래 목록}, first는 첫날, lost는 다 받지 못한 시장들, wide는 상자 무게를 고를 때 볼 더 긴 기간의 거래"""
+    by, unit = group(rows), units(old["items"])
+    far = group(wide) if wide else by
+    names = {r[0] + r[1]: r[2] for l in rows.values() for r in l}
     count = lambda item, kinds=None: sum(len(l) for (i, k), ms in by.items() if i == item and (kinds is None or k in kinds) for l in ms.values())
     kinds = [dict(k) for k in old["kinds"]]
     have = {k["k"] for k in kinds}
@@ -197,19 +228,15 @@ def build(old, deals, rows, first, lost):
             kinds.append({"k": f"{item}-{k}", "i": item, "n": t, "w": "", "m": {}})
     fresh = 0
     for x in kinds:
-        want = picks(x["k"])
-        l = {}
-        for (i, k), ms in by.items():
-            if i == x["i"] and (want is None or k in want):
-                for m, v in ms.items():
-                    l.setdefault(m, []).extend(v)
+        l = gather(by, x)
         if sum(map(len, l.values())) < ENOUGH or len(l) < 2:
             continue
         before, sold = x["m"], deals.setdefault(x["i"], {}).get(x["k"], {})
         # 계산기가 안동의 사과 가격을 정산서 견주기에 늘 쓰므로 안동은 비우지 않는다. 다 받지 못한 시장도 지난 값을 둔다
         stay = [m for m in before if m not in l and (m in lost or m == "an" and x["k"] == "all")]
-        # 거래 건수 뒤에 가장 싼 20%의 값을 붙인다. 예전 앱은 앞의 넷만 읽는다
-        x["m"] = {m: (v := split([(r[6] * 10 / r[4], r[5] * r[4]) for r in l[m]]))[:3] + [len(l[m]), v[3]] for m in CODE if m in l} | {m: before[m] for m in stay}
+        f = gather(far, x)
+        now = {m: price(l[m], box(f.get(m, l[m]), unit[x["i"]])) for m in CODE if m in l}
+        x["m"] = {m: v for m, v in now.items() if v} | {m: before[m] for m in stay}
         x["w"] = first
         deals[x["i"]][x["k"]] = {m: [[r[3][5:], *r[4:]] for r in some(l[m])] for m in CODE if m in l} | {m: sold[m] for m in stay if m in sold}
         fresh += 1
@@ -264,13 +291,16 @@ def main():
     print(f"{days[0]}~{days[-1]}: 시장 {live}곳, 거래 {total:,}건, 다 받지 못한 시장 {sorted(lost) or '없음'}, {time.time() - began:.0f}초")
     if live < FEWEST:
         sys.exit("거래가 있는 시장이 너무 적어 올리지 않습니다. 지난 가격이 그대로 남습니다.")
-    src = "out" if os.path.exists("out/prices.json") else "base"
-    old = json.load(open(src + "/prices.json", encoding="utf-8"))
+    src, old = "base", json.load(open("base/prices.json", encoding="utf-8"))
+    if os.path.exists("out/prices.json"):
+        last = json.load(open("out/prices.json", encoding="utf-8"))
+        if last.get("cut") == list(CUT):  # 나누는 비율이 다른 지난 가격은 잇지 않는다
+            src, old = "out", last
     old["items"] = json.load(open("base/prices.json", encoding="utf-8"))["items"]  # 과일 이름, 색, 보여줄 상자 무게(u)는 늘 base의 것을 쓴다
     deals = {i["id"]: json.load(open(f"{src}/deals/{i['id']}.json", encoding="utf-8")) for i in old["items"]}
-    new, fresh = build(old, deals, rows, days[0], lost)
+    new, fresh = build(old, deals, rows, days[0], lost, every)
     # "@"에는 하루별 가격을 넣는다. 예전 앱은 이 칸을 읽지 않는다
-    for i, v in daily(new["kinds"], every, span, {i: d.pop("@", {}) for i, d in deals.items()}).items():
+    for i, v in daily(new["kinds"], every, span, {i: d.pop("@", {}) for i, d in deals.items()}, units(new["items"])).items():
         deals[i]["@"] = v
     for x in new["kinds"]:  # 위젯은 이 파일만 읽으므로 가장 최근 하루의 가격(t)과 날짜(d)를 함께 넣는다
         v = deals[x["i"]]["@"][x["k"]]
@@ -280,7 +310,7 @@ def main():
             x["d"], x["t"], x["p"] = d, v[d], before(v, d)
     print("날마다 거래 수:", " ".join(f"{d[5:]}={n}" for d, n in size.items()))
     os.makedirs("out/deals", exist_ok=True)
-    text = json.dumps({"made": now.strftime("%Y-%m-%d %H:%M"), "end": days[-1], **new}, ensure_ascii=False, separators=(",", ":"))
+    text = json.dumps({"made": now.strftime("%Y-%m-%d %H:%M"), "end": days[-1], "cut": CUT, **new}, ensure_ascii=False, separators=(",", ":"))
     open("out/prices.json", "w", encoding="utf-8").write(text)
     for i, d in deals.items():
         open(f"out/deals/{i}.json", "w", encoding="utf-8").write(json.dumps(d, ensure_ascii=False, separators=(",", ":")))
