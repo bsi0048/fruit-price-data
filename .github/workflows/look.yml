@@ -1,17 +1,11 @@
-name: 지난 철 가격 다시 만들기(임시)
+name: 옛 거래가 있는지 보기(임시)
 on: { push: { branches: [tmp-garak-check] } }
 permissions: { contents: read }
 jobs:
   look:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    strategy: { fail-fast: false, max-parallel: 2, matrix: { w: ["2026-08-06", "2026-09-10", "2026-10-16"] } }
+    timeout-minutes: 6
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/cache/restore@v4
-        with: { path: old, key: "week-${{ matrix.w }}-look", restore-keys: "week-${{ matrix.w }}-" }
-      - run: python3 -u old.py ${{ matrix.w }}
+      - run: python3 -u probe.py
         env: { DATA_GO_KR_KEY: "${{ secrets.DATA_GO_KR_KEY }}" }
-      - uses: actions/cache/save@v4
-        if: always()
-        with: { path: old, key: "week-${{ matrix.w }}-${{ github.run_id }}-${{ github.run_attempt }}" }
