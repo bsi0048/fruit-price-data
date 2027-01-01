@@ -26,7 +26,8 @@ KEEP = 20      # 시장과 품종마다 하루에 남기는 거래 수
 SHOW = 31      # 하루별 가격을 보여주는 날 수(오늘까지)
 LOW = 20  # 하루 거래가 이보다 적으면 오르내림을 적지 않는다. 계산기의 LOW와 같다
 FEWEST = 20    # 거래가 있는 시장이 이보다 적으면 자료가 잘못된 것으로 보고 올리지 않는다
-PART = .5      # 거래가 평소 하루의 이만큼은 들어와야 최근 날로 본다
+PART = .5      # 오늘은 거래가 평소 하루의 이만큼은 들어와야 최근 날로 본다
+DONE = .2      # 끝난 날은 이만큼이면 된다. 연말이나 명절 앞에는 장이 작아 평소의 40%도 안 되는 날이 있다(2026-12-31)
 LIMIT = 2100   # 받는 데 쓰는 시간(초)
 
 
@@ -165,12 +166,12 @@ def before(v, d):
     return out
 
 
-def latest(v):
-    """하루별 가격 {날짜: {시장: 값}}에서 위젯에 보여줄 가장 최근 날. 막 들어오기 시작한 날은 거래가 평소의 PART만큼 쌓일 때까지 건너뛴다"""
+def latest(v, today=""):
+    """하루별 가격 {날짜: {시장: 값}}에서 위젯에 보여줄 가장 최근 날. 아직 들어오는 중인 오늘은 거래가 평소의 PART만큼 쌓일 때까지 건너뛴다"""
     size = {d: sum(x[3] for x in m.values()) for d, m in v.items()}
     for d in sorted(size, reverse=True):
         past = sorted([size[x] for x in sorted(size) if x < d][-7:])
-        if not past or size[d] >= PART * past[len(past) // 2]:
+        if not past or size[d] >= (DONE if d < today else PART) * past[len(past) // 2]:
             return d
 
 
@@ -272,7 +273,7 @@ def main():
         deals[i]["@"] = v
     for x in new["kinds"]:  # 위젯은 이 파일만 읽으므로 가장 최근 하루의 가격(t)과 날짜(d)를 함께 넣는다
         v = deals[x["i"]]["@"][x["k"]]
-        d = latest(v)
+        d = latest(v, now.date().isoformat())
         x.pop("d", None), x.pop("t", None), x.pop("p", None)
         if d:
             x["d"], x["t"], x["p"] = d, v[d], before(v, d)
