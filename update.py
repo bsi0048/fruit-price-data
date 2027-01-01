@@ -266,6 +266,7 @@ def main():
         sys.exit("거래가 있는 시장이 너무 적어 올리지 않습니다. 지난 가격이 그대로 남습니다.")
     src = "out" if os.path.exists("out/prices.json") else "base"
     old = json.load(open(src + "/prices.json", encoding="utf-8"))
+    old["items"] = json.load(open("base/prices.json", encoding="utf-8"))["items"]  # 과일 이름, 색, 보여줄 상자 무게(u)는 늘 base의 것을 쓴다
     deals = {i["id"]: json.load(open(f"{src}/deals/{i['id']}.json", encoding="utf-8")) for i in old["items"]}
     new, fresh = build(old, deals, rows, days[0], lost)
     # "@"에는 하루별 가격을 넣는다. 예전 앱은 이 칸을 읽지 않는다
