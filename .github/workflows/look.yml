@@ -1,5 +1,5 @@
 name: 도로 거리 계산(임시)
-on: { push: { branches: [tmp-garak-check], paths: [road.py, .github/workflows/look.yml] } }
+on: { push: { branches: [tmp-garak-check], paths: [road.py, points.json, .github/workflows/look.yml] } }
 permissions: { contents: write }
 jobs:
   look:
