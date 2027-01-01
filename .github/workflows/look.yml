@@ -1,22 +1,17 @@
-name: 호출 수 세어 보기(임시)
+name: 지난 철 가격 다시 만들기(임시)
 on: { push: { branches: [tmp-garak-check] } }
 permissions: { contents: read }
 jobs:
-  count:
+  look:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 25
+    strategy: { fail-fast: false, max-parallel: 2, matrix: { w: ["2026-06-19", "2026-08-06", "2026-09-10", "2026-10-16", "2026-12-25"] } }
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/cache/restore@v4
-        with: { path: raw, key: "raw-look", restore-keys: raw- }
-      - uses: actions/cache/restore@v4
-        with: { path: old, key: "old-look", restore-keys: old- }
-      - run: |
-          python3 - <<'P'
-          import json,glob,collections
-          for t,fs,d in(("raw",glob.glob("raw/*/*.json"),lambda f:f[4:14]),("old",glob.glob("old/*.json"),lambda f:f[4:14])):
-              c=collections.defaultdict(lambda:[0,0,0])
-              for f in fs:
-                  n=len(json.load(open(f)));x=c[d(f)];x[0]+=1;x[1]+=n;x[2]+=1+n//1000
-              print("@@",t,sum(x[0] for x in c.values()),"파일",sum(x[1] for x in c.values()),"거래, 적어도",sum(x[2] for x in c.values()),"번")
-              for k in sorted(c):print("@@  ",t,k,c[k])
-          P
+        with: { path: old, key: "week-${{ matrix.w }}-look", restore-keys: "week-${{ matrix.w }}-" }
+      - run: python3 -u old.py ${{ matrix.w }}
+        env: { DATA_GO_KR_KEY: "${{ secrets.DATA_GO_KR_KEY }}" }
+      - uses: actions/cache/save@v4
+        if: always()
+        with: { path: old, key: "week-${{ matrix.w }}-${{ github.run_id }}-${{ github.run_attempt }}" }
