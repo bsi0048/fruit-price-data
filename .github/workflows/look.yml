@@ -5,7 +5,7 @@ jobs:
   look:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    strategy: { fail-fast: false, max-parallel: 2, matrix: { w: ["2026-06-19", "2026-08-06", "2026-09-10", "2026-10-16", "2026-12-25"] } }
+    strategy: { fail-fast: false, max-parallel: 2, matrix: { w: ["2026-08-06", "2026-09-10", "2026-10-16"] } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache/restore@v4
