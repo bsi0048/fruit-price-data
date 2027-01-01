@@ -1,0 +1,19 @@
+name: 가락 거래 꺼내 보기(임시)
+on: { push: { branches: [tmp-garak-check] } }
+permissions: { contents: read }
+jobs:
+  look:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/cache/restore@v4
+        with: { path: raw, key: "raw-look", restore-keys: raw- }
+      - run: |
+          python3 - <<'P'
+          import json,glob
+          for f in sorted(glob.glob("raw/*/110001.json")):
+              l=json.load(open(f));o={}
+              for r in l:
+                  if r[0] in("01","02","03"):o.setdefault((r[0],r[1],r[2]),[]).append([r[3],r[4],r[5],r[6],r[9],r[8],r[10]])
+              for k,v in o.items():print("@@"+json.dumps([f[4:14],*k,v],ensure_ascii=False,separators=(",",":")))
+          P
