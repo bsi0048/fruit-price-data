@@ -11,9 +11,12 @@ jobs:
       - run: |
           python3 - <<'P'
           import json,glob
-          for f in sorted(glob.glob("raw/*/110001.json")):
-              l=json.load(open(f));o={}
-              for r in l:
-                  if r[0] in("01","02","03"):o.setdefault((r[0],r[1],r[2]),[]).append([r[3],r[4],r[5],r[6],r[9],r[8],r[10]])
-              for k,v in o.items():print("@@"+json.dumps([f[4:14],*k,v],ensure_ascii=False,separators=(",",":")))
+          C={"110001":"ga","110008":"gs","370101":"ph","220001":"db","371501":"gi","210001":"eo","210009":"by","370401":"an"}
+          for c,m in C.items():
+              for f in sorted(glob.glob("raw/*/"+c+".json"))[-(31 if m=="ga" else 12):]:
+                  o={}
+                  for r in json.load(open(f)):
+                      if m=="ga" and r[0] in("01","02","03"):continue
+                      o.setdefault((r[0],r[1],r[2]),[]).append([r[4],r[5],r[6],r[9],r[8]])
+                  for k,v in o.items():print("@@"+json.dumps([m,f[4:14],*k,v],ensure_ascii=False,separators=(",",":")))
           P
