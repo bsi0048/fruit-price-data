@@ -1,12 +1,19 @@
-name: 지도 링크가 열리는지 보기(임시)
-on: { push: { branches: [tmp-garak-check] } }
-permissions: { contents: read }
+name: 도로 거리 계산(임시)
+on: { push: { branches: [tmp-garak-check], paths: [road.py, .github/workflows/look.yml] } }
+permissions: { contents: write }
 jobs:
   look:
     runs-on: ubuntu-24.04
-    timeout-minutes: 4
+    timeout-minutes: 30
     steps:
+      - uses: actions/checkout@v4
       - run: |
-          A="$(python3 -c "import urllib.parse as u;print(u.quote('출발'))"),35.973,128.939"; B="$(python3 -c "import urllib.parse as u;print(u.quote('도착'))"),37.4925,127.1100"
-          for p in "link/from/$A/to/$B" "link/by/car/$A/$B" "link/to/$B"; do for ua in "Mozilla/5.0 (Linux; Android 14; SM-F966N) AppleWebKit/537.36 Chrome/130 Mobile Safari/537.36" "Mozilla/5.0 (Windows NT 10.0) Chrome/130"; do
-          echo "== $p / ${ua:12:20}"; curl -sS -m 20 -A "$ua" -o body -D - "https://map.kakao.com/$p" | grep -iE "^HTTP|^location"; curl -sSL -m 20 -A "$ua" -o body -w '%{http_code} %{url_effective}\n' "https://map.kakao.com/$p"; grep -aoE "kakaomap://[^\"' ]{0,200}|<title>[^<]*" body | head -4; done; done
+          curl -fsSL --retry 3 -o k.osm.pbf https://download.geofabrik.de/asia/south-korea-latest.osm.pbf; ls -l k.osm.pbf
+          D="docker run --rm -v $PWD:/d ghcr.io/project-osrm/osrm-backend:v5.27.1"
+          $D osrm-extract -p /opt/car.lua /d/k.osm.pbf | tail -3
+          $D osrm-partition /d/k.osrm | tail -1; $D osrm-customize /d/k.osrm | tail -1
+          docker run -d -p 5000:5000 -v $PWD:/d ghcr.io/project-osrm/osrm-backend:v5.27.1 osrm-routed --algorithm mld /d/k.osrm; sleep 8
+          python3 road.py
+      - run: |
+          git config user.name bot; git config user.email bot@users.noreply.github.com
+          git add road.json; git commit -qm "도로 거리"; git push -q origin HEAD:tmp-garak-check
