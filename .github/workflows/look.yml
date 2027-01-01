@@ -1,20 +1,12 @@
-name: 옛 거래가 있는지 보기(임시)
+name: 지도 링크가 열리는지 보기(임시)
 on: { push: { branches: [tmp-garak-check] } }
 permissions: { contents: read }
 jobs:
   look:
     runs-on: ubuntu-24.04
-    timeout-minutes: 6
-    continue-on-error: true
-    strategy: { fail-fast: false, max-parallel: 1, matrix: { n: [1, 2, 3, 4, 5] } }
+    timeout-minutes: 4
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/cache/restore@v4
-        id: c
-        with: { path: done, key: "probe-${{ github.run_id }}" }
-      - if: steps.c.outputs.cache-hit != 'true'
-        run: python3 -u probe.py && mkdir -p done && date > done/x
-        env: { DATA_GO_KR_KEY: "${{ secrets.DATA_GO_KR_KEY }}" }
-      - if: success() && steps.c.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with: { path: done, key: "probe-${{ github.run_id }}" }
+      - run: |
+          A="$(python3 -c "import urllib.parse as u;print(u.quote('출발'))"),35.973,128.939"; B="$(python3 -c "import urllib.parse as u;print(u.quote('도착'))"),37.4925,127.1100"
+          for p in "link/from/$A/to/$B" "link/by/car/$A/$B" "link/to/$B"; do for ua in "Mozilla/5.0 (Linux; Android 14; SM-F966N) AppleWebKit/537.36 Chrome/130 Mobile Safari/537.36" "Mozilla/5.0 (Windows NT 10.0) Chrome/130"; do
+          echo "== $p / ${ua:12:20}"; curl -sS -m 20 -A "$ua" -o body -D - "https://map.kakao.com/$p" | grep -iE "^HTTP|^location"; curl -sSL -m 20 -A "$ua" -o body -w '%{http_code} %{url_effective}\n' "https://map.kakao.com/$p"; grep -aoE "kakaomap://[^\"' ]{0,200}|<title>[^<]*" body | head -4; done; done
