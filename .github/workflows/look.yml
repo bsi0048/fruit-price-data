@@ -1,48 +1,13 @@
-name: 지난 철 가격 다시 만들기(임시)
+name: 12월 31일 다시 받아 보기(임시)
 on: { push: { branches: [tmp-garak-check] } }
 permissions: { contents: read }
 jobs:
-  look:
+  now:
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/cache/restore@v4
-        with: { path: old, key: "old-look", restore-keys: old- }
-      - run: python3 -u old.py
-        env: { DATA_GO_KR_KEY: "${{ secrets.DATA_GO_KR_KEY }}" }
-      - uses: actions/cache/save@v4
-        if: always()
-        with: { path: old, key: "old-${{ github.run_id }}" }
-  few:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache/restore@v4
         with: { path: raw, key: "raw-look", restore-keys: raw- }
-      - run: |
-          python3 - <<'P'
-          import json,glob,collections
-          import update as u
-          C={v:k for k,v in u.CODE.items()};rows={m:[] for m in u.CODE}
-          for f in glob.glob("raw/*/*.json"):rows[C[f[-11:-5]]]+=json.load(open(f))
-          kinds=json.load(open("base/prices.json"))["kinds"];by=u.group(rows);N=collections.Counter()
-          def look(tag,l,who):
-              g={}
-              for r in l:
-                  x=g.setdefault((r[3][:10],r[10],r[7],r[9]),[0,0]);x[0]+=r[5]*r[6];x[1]+=r[5]*r[4]
-              v=sorted(((a/b,b) for a,b in g.values()),key=lambda x:(-x[0],-x[1]));T=sum(b for _,b in v);c=0;B=set()
-              for _,b in v:c+=b;B.add(0 if c<=.2*T+1e-6 else 1 if c<=.8*T+1e-6 else 2)
-              p=u.price(l);z="100건+" if len(l)>=100 else "20건+" if len(l)>=20 else "20건-"
-              N[tag,z,"전체"]+=1;N[tag,z,"비는 칸"]+=len(B)<3;N[tag,z,"셋이 같음"]+=p[0]==p[2];N[tag,z,"한 줄뿐"]+=len(g)==1
-              if who and (len(B)<3 or who=="an" and tag=="7일"):print("##",tag,who,len(l),len(g),p[:3])
-          for x in kinds:
-              for m,l in u.gather(by,x).items():
-                  w=[r for r in l if "2026-12-25"<=r[3][:10]<="2026-12-31"]
-                  if w:look("7일",w,m if len(w)>=100 or m=="an" else "")
-                  e={}
-                  for r in l:e.setdefault(r[3][:10],[]).append(r)
-                  for d,v in e.items():look("하루",v,m if x["k"]=="all" and m in("an","db","ga","gi","gs") and len(v)>=20 else "")
-          for k,v in sorted(N.items()):print("%%",*k,v)
-          P
+      - run: python3 -u now.py
+        env: { DATA_GO_KR_KEY: "${{ secrets.DATA_GO_KR_KEY }}" }
