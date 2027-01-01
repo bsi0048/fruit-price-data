@@ -45,4 +45,37 @@ assert u.latest({"01-04": n(100), "01-05": n(90), "01-06": n(50)}) == "01-06" an
 p = lambda k, w: [9, w, 1, k]
 assert u.before({"01-04": {"ga": p(50, 100), "db": p(50, 7)}, "01-05": {"ga": p(19, 200), "db": p(50, 8)}, "01-06": {"ga": p(30, 300), "db": p(20, 9), "an": p(40, 5)}}, "01-06") == {"db": 8}, "직전 거래일에 거래가 적으면 비교하지 않음"
 assert u.before({"01-04": {"ga": p(50, 100)}, "01-05": {"db": p(50, 7)}, "01-06": {"ga": p(30, 300)}}, "01-06") == {"ga": 100}, "그 시장이 쉰 날은 건너뜀"
+
+import os, tempfile, time, past
+with tempfile.TemporaryDirectory() as t:  # 옛날 가격 모으기
+    o = t + "/past"
+    past.keep({"01": {"fj": {"2026-01-31": {"ga": [1, 1, 1, 1]}, "2026-02-01": {"ga": [2, 2, 2, 2]}}}}, o)
+    past.keep({"01": {"fj": {"2026-02-01": {"ga": [3, 3, 3, 3]}}, "my": {"2026-02-02": {"db": [4, 4, 4, 4]}}}}, o)
+    assert past.read(o + "/list.json", 0)["days"] == ["2026-01-31", "2026-02-01", "2026-02-02"]
+    assert past.read(o + "/2026-02/01.json", 0) == {"fj": {"2026-02-01": {"ga": [3, 3, 3, 3]}}, "my": {"2026-02-02": {"db": [4, 4, 4, 4]}}}
+    asked = []
+    def fake(key, code, day, page):  # 금요일에 팔린 것이 토요일 자료에 섞여 들어온다
+        asked.append((day, code))
+        if day == "2026-01-04":
+            return 0, []
+        w = lambda when, won: {**raw, "scsbd_dt": when + " 09:00:00", "scsbd_prc": won}
+        return (2, [w("2026-01-02", "50000"), w("2026-01-03", "70000")]) if day == "2026-01-03" else (1, [w(day, "50000")])
+    real, u.ask = u.ask, fake
+    g = past.Getter("", t + "/old", 999, time.time() + 60)
+    assert not g.run(past.span("2026-01-01", "2026-01-06")) and g.n == 5 * 32 + 3 and len(asked) == g.n, "쉬는 일요일은 큰 시장만 물음"
+    v = past.day(old["kinds"], "2026-01-02", past.loader(t + "/old"))["01"]
+    assert v["fj"]["2026-01-02"]["ga"] == [50000, 50000, 50000, 2] and v["all"] and "my" not in v, "늦게 정산된 거래도 낙찰한 날에 넣음"
+    assert not past.Getter("", t + "/old", 999, time.time() + 60).run(past.span("2026-01-01", "2026-01-06")) and len(asked) == g.n, "받은 것은 다시 받지 않음"
+    g = past.Getter("", t + "/old2", 40, time.time() + 60)
+    assert g.run(["2026-01-01", "2026-01-02"]) == ["2026-01-02"] and g.n == 40, "정한 호출 수에서 멈춤"
+    assert past.Getter("", t + "/old2", 40, time.time() + 60).run(["2026-01-02"]) and len(asked) == 163 + 40, "다시 돌려도 이어서 셈"
+    past.write(o + "/list.json", {"days": ["2026-02-01"], "next": "2026-01-02"})
+    past.more("", old["kinds"], "2027-01-02", t + "/more", o); n = len(asked)
+    l = past.read(o + "/list.json", 0)
+    assert l == {"days": ["2026-01-02", "2026-02-01"], "next": "2026-01-03", "on": "2027-01-02"}
+    past.more("", old["kinds"], "2027-01-02", t + "/more", o)
+    assert len(asked) == n, "작년 것은 하루에 한 번만"
+    past.more("", old["kinds"], "2027-01-03", t + "/more", o)
+    assert len(asked) == n + 32 and past.read(o + "/list.json", 0)["next"] == "2026-01-04", "다음 날은 하루치만 더 받음"
+    u.ask = real
 print("계산 시험 통과")

@@ -1,0 +1,39 @@
+name: 옛날 가격 받기
+# 손으로만 돌린다. 호출 수를 저장해 두고 7,000번에서 멈춘다. 연결되지 않거나 덜 받고 끝나면 "실패한 것만 다시 돌리기"를 누르면 이어서 받는다
+on:
+  workflow_dispatch:
+    inputs:
+      parts: { description: "첫날:끝날 (여러 개는 띄어쓰기로)", required: true }
+permissions: { contents: write }
+jobs:
+  get:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 test.py
+      - uses: actions/cache/restore@v4
+        with: { path: old, key: "old-${{ github.run_id }}-${{ github.run_attempt }}", restore-keys: "old-${{ github.run_id }}-" }
+      - env: { DATA_GO_KR_KEY: "${{ secrets.DATA_GO_KR_KEY }}", PARTS: "${{ inputs.parts }}" }
+        run: python3 -u past.py get $PARTS
+      - uses: actions/cache/save@v4
+        if: always()
+        with: { path: old, key: "old-${{ github.run_id }}-${{ github.run_attempt }}" }
+  put:
+    needs: get
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    concurrency: { group: update }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with: { path: old, key: "old-${{ github.run_id }}-none", restore-keys: "old-${{ github.run_id }}-", fail-on-cache-miss: false }
+      - env: { PARTS: "${{ inputs.parts }}" }
+        run: |
+          git fetch -q --depth 1 origin data && mkdir out && git archive FETCH_HEAD | tar x -C out
+          test -d old && python3 -u past.py put $PARTS && du -sh out/past
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          url=$(git config remote.origin.url); auth=$(git config --get-all http.https://github.com/.extraheader)
+          cd out && git init -q -b data && git add -A && git commit -qm "가격 자료"
+          git -c http.https://github.com/.extraheader="$auth" push -qf "$url" data

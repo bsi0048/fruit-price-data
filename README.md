@@ -5,6 +5,7 @@
 - 가격: [`data` 가지의 `prices.json`](https://raw.githubusercontent.com/bsi0048/fruit-price-data/data/prices.json)
 - 최근 거래: `data` 가지의 `deals/<품목 코드>.json`
 - 하루별 가격(최근 31일): `deals/<품목 코드>.json`의 `@`. `{품종: {날짜: {시장: [고가, 중가, 저가, 거래 건수]}}}`이고 날짜는 낙찰된 날입니다. 오늘 값은 그때까지 들어온 거래만으로 낸 것입니다.
+- 옛날의 하루별 가격: `past/<연-월>/<품목 코드>.json`(`@`와 같은 모양), 가격이 있는 날은 `past/list.json`의 `days`. 2025년 12월~2026년 2월과 2026년 10월부터 모으고, 작년 것은 하루에 하루치씩 더 받습니다.
 - 받은 기록: `log.csv`
 
 ## 가격을 내는 방법

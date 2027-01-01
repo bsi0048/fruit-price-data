@@ -305,6 +305,12 @@ def main():
     os.makedirs("out/deals", exist_ok=True)
     text = json.dumps({"made": now.strftime("%Y-%m-%d %H:%M"), "end": days[-1], "cut": CUT, **new}, ensure_ascii=False, separators=(",", ":"))
     open("out/prices.json", "w", encoding="utf-8").write(text)
+    try:  # 옛날 가격 모으기. 잘못돼도 오늘 가격은 올린다
+        import past
+        past.keep({i: d["@"] for i, d in deals.items()})
+        past.more(key, new["kinds"], now.date().isoformat())
+    except Exception as e:
+        print("옛날 가격은 모으지 못함:", type(e).__name__)
     for i, d in deals.items():
         open(f"out/deals/{i}.json", "w", encoding="utf-8").write(json.dumps(d, ensure_ascii=False, separators=(",", ":")))
     line = f"{now:%Y-%m-%d %H:%M},{days[0]},{days[-1]},{live},{total},{fresh},{' '.join(sorted(lost))},{size[span[-2]]},{size[span[-1]]}\n"
