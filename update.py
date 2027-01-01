@@ -24,6 +24,7 @@ ENOUGH = 100   # 모든 시장을 합쳐 이만큼은 거래돼야 새 가격으
 SMALL = .005   # 그 과일 거래의 이 비율이 안 되는 품종은 새로 넣지 않는다
 KEEP = 20      # 시장과 품종마다 하루에 남기는 거래 수
 SHOW = 31      # 하루별 가격을 보여주는 날 수(오늘까지)
+LOW = 20  # 하루 거래가 이보다 적으면 오르내림을 적지 않는다. 계산기의 LOW와 같다
 FEWEST = 20    # 거래가 있는 시장이 이보다 적으면 자료가 잘못된 것으로 보고 올리지 않는다
 PART = .5      # 거래가 평소 하루의 이만큼은 들어와야 최근 날로 본다
 LIMIT = 2100   # 받는 데 쓰는 시간(초)
@@ -154,6 +155,16 @@ def daily(kinds, rows, days, before):
     return out
 
 
+def before(v, d):
+    """오르내림(▲▼)에 쓸 값 {시장: 직전 거래일의 중간 값}. 계산기의 시세와 같이, 두 날 모두 거래가 LOW건은 돼야 넣는다"""
+    out = {}
+    for m, x in v[d].items():
+        past = [e for e in sorted(v) if e < d and m in v[e]]
+        if past and x[3] >= LOW and v[past[-1]][m][3] >= LOW:
+            out[m] = v[past[-1]][m][1]
+    return out
+
+
 def latest(v):
     """하루별 가격 {날짜: {시장: 값}}에서 위젯에 보여줄 가장 최근 날. 막 들어오기 시작한 날은 거래가 평소의 PART만큼 쌓일 때까지 건너뛴다"""
     size = {d: sum(x[3] for x in m.values()) for d, m in v.items()}
@@ -262,9 +273,9 @@ def main():
     for x in new["kinds"]:  # 위젯은 이 파일만 읽으므로 가장 최근 하루의 가격(t)과 날짜(d)를 함께 넣는다
         v = deals[x["i"]]["@"][x["k"]]
         d = latest(v)
-        x.pop("d", None), x.pop("t", None)
+        x.pop("d", None), x.pop("t", None), x.pop("p", None)
         if d:
-            x["d"], x["t"] = d, v[d]
+            x["d"], x["t"], x["p"] = d, v[d], before(v, d)
     print("날마다 거래 수:", " ".join(f"{d[5:]}={n}" for d, n in size.items()))
     os.makedirs("out/deals", exist_ok=True)
     text = json.dumps({"made": now.strftime("%Y-%m-%d %H:%M"), "end": days[-1], **new}, ensure_ascii=False, separators=(",", ":"))
