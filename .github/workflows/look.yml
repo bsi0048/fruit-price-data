@@ -1,12 +1,20 @@
-name: 지난 철 가격 다시 만들기(임시)
+name: 전국 사과 거래 꺼내 보기(임시)
 on: { push: { branches: [tmp-garak-check] } }
 permissions: { contents: read }
 jobs:
   look:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    strategy: { fail-fast: false, max-parallel: 3, matrix: { w: ["2026-06-19", "2026-08-06", "2026-09-10", "2026-10-16", "2026-12-25"] } }
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - run: python3 -u old.py ${{ matrix.w }}
-        env: { DATA_GO_KR_KEY: "${{ secrets.DATA_GO_KR_KEY }}" }
+      - uses: actions/cache/restore@v4
+        with: { path: raw, key: "raw-look", restore-keys: raw- }
+      - run: |
+          python3 - <<'P'
+          import json,glob
+          for d in("2026-12-29","2026-12-30","2026-12-31","2027-01-01"):
+              for f in sorted(glob.glob("raw/"+d+"/*.json")):
+                  o={}
+                  for r in json.load(open(f)):
+                      if r[0]=="01":o.setdefault((r[1],r[2]),[]).append([r[3][:10],r[4],r[5],r[6],r[10]])
+                  for k,v in o.items():print("@@"+json.dumps([d,f[-11:-5],*k,v],ensure_ascii=False,separators=(",",":")))
+          P
