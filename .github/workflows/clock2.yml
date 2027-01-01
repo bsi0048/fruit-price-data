@@ -2,7 +2,7 @@
 name: 예약 시험 2
 on:
   schedule:
-    - cron: "*/5 * * * *"
+    - cron: "*/7 * * * *"
 permissions: {}
 jobs:
   tick:
