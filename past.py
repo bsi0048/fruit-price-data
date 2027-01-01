@@ -76,19 +76,23 @@ class Getter:
     def __init__(self, key, home, most, until):
         self.key, self.home, self.most, self.until, self.ask = key, home, most, until, u.ask
         self.n, self.bad, self.lock = read(f"{home}/calls.json", 0), 0, threading.Lock()
+        self.why, self.took = {}, []  # 실패한 까닭과 걸린 시간(초)
 
     def count(self, *a):
         with self.lock:
             if self.n >= self.most or self.bad >= STOP:
                 raise SystemExit
             self.n += 1
+        t = time.time()
         try:
             got = self.ask(*a)
-        except RuntimeError:
+        except RuntimeError as e:
             with self.lock:
                 self.bad += 1
+                self.why[str(e)] = self.why.get(str(e), 0) + 1
             raise
         self.bad = 0
+        self.took.append(time.time() - t)
         return got
 
     def one(self, d, m):
@@ -114,7 +118,8 @@ class Getter:
             with ThreadPoolExecutor(10) as pool:
                 for d in days:
                     ok = self.day(d, pool)
-                    print(d, "받음" if ok else "덜 받음", f"호출 {self.n}", flush=True)
+                    print(d, "받음" if ok else "덜 받음", f"호출 {self.n}", f"한 번에 {sorted(self.took)[len(self.took) // 2]:.1f}초" if self.took else "", f"실패 {self.why}" if self.why else "", flush=True)
+                    self.took, self.why = [], {}
                     if self.n >= self.most or self.bad >= STOP or time.time() > self.until:
                         print("멈춤:", "호출 수" if self.n >= self.most else "잇달아 실패" if self.bad >= STOP else "시간", flush=True)
                         break
@@ -153,7 +158,9 @@ def main():
     if what == "get":
         key = urllib.parse.quote(urllib.parse.unquote(os.environ["DATA_GO_KR_KEY"].strip()), safe="")
         g = Getter(key, "old", CALLS, time.time() + 5 * 3600)
-        for _ in range(3):
+        if all(g.done(d) for a, z in parts for d in span(shift(a, -1), shift(z, LATE))):
+            return print("이미 모두 받음")
+        for _ in range(2):
             g.n += 1
             try:
                 u.ask(key, u.CODE["ga"], parts[0][1], 1)
@@ -169,20 +176,24 @@ def main():
             left = g.run(left)
         print("호출", g.n, "남은 날", left)
         sys.exit(1 if left else 0)
-    kinds, load = json.load(open("out/prices.json", encoding="utf-8"))["kinds"], loader("old")
+    kinds, load, g, whole = json.load(open("out/prices.json", encoding="utf-8"))["kinds"], loader("old"), Getter("", "old", 0, 0), True
     for i in {k["i"] for k in kinds}:  # 지금 보여주는 최근 가격도 함께 쌓는다
         keep({i: read(f"out/deals/{i}.json", {}).get("@", {})})
     for a, z in parts:
         new = {}
         for d in span(a, z):
+            if not all(g.done(e) for e in span(shift(d, -1), shift(d, LATE))):  # 다 받지 못한 날은 다음에 넣는다
+                whole = False
+                continue
             for i, ks in day(kinds, d, load).items():
                 for k, v in ks.items():
                     new.setdefault(i, {}).setdefault(k, {}).update(v)
         keep(new)
     had = read("out/past/list.json", {})
-    had["next"] = shift(parts[-1][1], 1)
+    if whole:
+        had["next"] = shift(parts[-1][1], 1)
     write("out/past/list.json", had)
-    print("가격이 있는 날", len(had["days"]))
+    print("가격이 있는 날", len(had["days"]), "모두 받음" if whole else "아직 덜 받음")
 
 
 if __name__ == "__main__":

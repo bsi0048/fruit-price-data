@@ -1,24 +1,30 @@
 name: 옛날 가격 받기
-# 손으로만 돌린다. 호출 수를 저장해 두고 7,000번에서 멈춘다. 연결되지 않거나 덜 받고 끝나면 "실패한 것만 다시 돌리기"를 누르면 이어서 받는다
+# 손으로만 돌린다. 호출 수를 저장해 두고 7,000번에서 멈춘다. 깃허브 컴퓨터에 따라 공공데이터에 연결되지 않거나 도중에 끊겨, 컴퓨터를 바꿔 가며 이어서 받는다.
+# 다 받은 날만 올린다. 덜 받았으면 day를 그대로 두고 다시 돌리면 받은 것 다음부터 받는다
 on:
   workflow_dispatch:
     inputs:
+      day: { description: "호출을 세는 이름. 날이 바뀌어 새로 셀 때만 바꾼다", required: true, default: "0102" }
       parts: { description: "첫날:끝날 (여러 개는 띄어쓰기로)", required: true }
 permissions: { contents: write }
 jobs:
   get:
     runs-on: ubuntu-24.04
     timeout-minutes: 340
+    continue-on-error: true
+    strategy: { fail-fast: false, max-parallel: 1, matrix: { n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16] } }
     steps:
       - uses: actions/checkout@v4
       - run: python3 test.py
       - uses: actions/cache/restore@v4
-        with: { path: old, key: "old-${{ github.run_id }}-${{ github.run_attempt }}", restore-keys: "old-${{ github.run_id }}-" }
-      - env: { DATA_GO_KR_KEY: "${{ secrets.DATA_GO_KR_KEY }}", PARTS: "${{ inputs.parts }}" }
-        run: python3 -u past.py get $PARTS
+        with: { path: old, key: "old-${{ github.run_id }}-${{ matrix.n }}-${{ github.run_attempt }}", restore-keys: "old-" }
+      - env: { DATA_GO_KR_KEY: "${{ secrets.DATA_GO_KR_KEY }}", PARTS: "${{ inputs.parts }}", DAY: "${{ inputs.day }}" }
+        run: |
+          [ "$(cat old/day 2>/dev/null)" = "$DAY" ] || { mkdir -p old; [ -f old/day ] && rm -f old/calls.json; echo "$DAY" > old/day; }
+          python3 -u past.py get $PARTS
       - uses: actions/cache/save@v4
         if: always()
-        with: { path: old, key: "old-${{ github.run_id }}-${{ github.run_attempt }}" }
+        with: { path: old, key: "old-${{ github.run_id }}-${{ matrix.n }}-${{ github.run_attempt }}" }
   put:
     needs: get
     runs-on: ubuntu-24.04
@@ -27,7 +33,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache/restore@v4
-        with: { path: old, key: "old-${{ github.run_id }}-none", restore-keys: "old-${{ github.run_id }}-", fail-on-cache-miss: false }
+        with: { path: old, key: "old-${{ github.run_id }}-none", restore-keys: "old-" }
       - env: { PARTS: "${{ inputs.parts }}" }
         run: |
           git fetch -q --depth 1 origin data && mkdir out && git archive FETCH_HEAD | tar x -C out

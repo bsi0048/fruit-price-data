@@ -1,6 +1,6 @@
 """전국 도매시장의 과일 경매 자료를 받아 품종별 가격(prices.json)과 최근 거래(deals/)를 만든다. 하루 세 번 깃허브가 돌린다.
 인증키는 환경 변수 DATA_GO_KR_KEY로만 받고, 화면과 파일 어디에도 적지 않는다."""
-import datetime, json, os, re, shutil, sys, time, urllib.error, urllib.parse, urllib.request
+import datetime, gzip, json, os, re, shutil, sys, time, urllib.error, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 KST = datetime.timezone(datetime.timedelta(hours=9))
@@ -67,10 +67,12 @@ def row(t, day):
 def ask(key, code, day, page):
     """(전체 건수, 거래 목록). 응답이 이상하면 까닭의 이름만 담아 멈춘다. 주소에 키가 있으므로 주소와 본문은 적지 않는다"""
     q = {"returnType": "json", "pageNo": page, "numOfRows": 1000, "cond[trd_clcln_ymd::EQ]": day, "cond[whsl_mrkt_cd::EQ]": code, "cond[gds_lclsf_cd::EQ]": "06"}
-    req = urllib.request.Request(API + "?" + urllib.parse.urlencode(q) + "&serviceKey=" + key, headers={"User-Agent": "Mozilla/5.0"})
+    req = urllib.request.Request(API + "?" + urllib.parse.urlencode(q) + "&serviceKey=" + key, headers={"User-Agent": "Mozilla/5.0", "Accept-Encoding": "gzip"})
     try:
         with urllib.request.urlopen(req, timeout=25) as r:
-            b = json.loads(r.read().decode("utf-8"))["response"]["body"]
+            raw = r.read()
+            raw = gzip.decompress(raw) if r.headers.get("Content-Encoding") == "gzip" else raw
+        b = json.loads(raw.decode("utf-8"))["response"]["body"]
         got = b.get("items") or {}
         got = got.get("item", []) if isinstance(got, dict) else got
         return int(b.get("totalCount") or 0), got if isinstance(got, list) else [got]
