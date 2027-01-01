@@ -11,10 +11,10 @@ jobs:
       - run: |
           python3 - <<'P'
           import json,glob
-          for d in("2026-12-29","2026-12-30","2026-12-31","2027-01-01"):
+          for d in("2026-12-30","2026-12-31"):
               for f in sorted(glob.glob("raw/"+d+"/*.json")):
                   o={}
                   for r in json.load(open(f)):
-                      if r[0]=="01":o.setdefault((r[1],r[2]),[]).append([r[3][:10],r[4],r[5],r[6],r[10]])
+                      if r[0]=="01" and r[1]=="03":o.setdefault((r[1],r[2]),[]).append(r[3:])
                   for k,v in o.items():print("@@"+json.dumps([d,f[-11:-5],*k,v],ensure_ascii=False,separators=(",",":")))
           P
